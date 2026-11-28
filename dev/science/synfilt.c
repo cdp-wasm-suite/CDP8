@@ -128,6 +128,7 @@ static int  newfval(int *fsams,int flt_cnt,int flt_timeslots,int *flt_frq_index,
 static int  do_fvary_filters(double flt_inv_sr,int flt_cnt,int *flt_times_cnt,int *flt_sams,double *flt_q_incr,int *flt_blokcnt,
                              int *flt_ovflw,int flt_timeslots,int *flt_frq_index,int running,dataptr dz);
 static void gen_noise(float *buf,dataptr dz);
+static int  tail_end(float *buf,int buflen,int bodyend,int chans,int framesize);
 
 /**************************************** MAIN *********************************************/
 
@@ -380,7 +381,11 @@ int application_init(dataptr dz)
         if((exit_status = setup_and_init_input_brktable_constants(dz,brkcnt))<0)              
             return(exit_status);
     }
-    if((storage_cnt = tipc + ap->internal_param_cnt)>0) {         
+    storage_cnt = tipc + ap->internal_param_cnt;
+    /* The time-varying filter code keeps its counters in iparam[FLT_FSAMS] and iparam[FLT_TIMES_CNT],
+       far beyond this program's own params: size the stores to hold them, or they write past the heap block */
+    storage_cnt = max(storage_cnt,max(FLT_FSAMS,FLT_TIMES_CNT) + 1);
+    if(storage_cnt>0) {
         if((exit_status = setup_parameter_storage_and_constants(storage_cnt,dz))<0)   
             return(exit_status);
         if((exit_status = initialise_is_int_and_no_brk_constants(storage_cnt,dz))<0)      
@@ -1381,13 +1386,14 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
     int flt_frq_index = flt_cnt, flt_times_cnt = 1, flt_blokcnt = 0, flt_sams = 0, flt_ovflw = 0, startup;
     double flt_q_incr = 0.0, srate = (double)dz->infile->srate;
     int tail_extend = 0, /* was_tail_extend = 0, bufspace,*/ extraspace = 0;
-    int chans = dz->infile->channels, sndendset = 0, /*gotend = 0,*/ tail_done = 0;
-    double inmaxsamp = 0.0, outmaxsamp = 0.0, maxsamp = 0.0;
+    int chans = dz->infile->channels, /*gotend = 0,*/ tail_done = 0;
+    double inmaxsamp = 0.0, outmaxsamp = 0.0;
     double tailmaxsamp = 0.0, tailfade = 1.0, tailincr = 1.0;
     int tailmaxpos = 0;
+    int bodyend = 0, tailoffset = 0;   /* body samples in the buffer where the tail starts */
     float *buf = dz->sampbuf[0];
     int n, m, k, sndend = 0;
-    int framend, framestart, framesize = F_SECSIZE, framecnt = dz->buflen/framesize;
+    int framesize = F_SECSIZE;
     int synfsplic, downsplicestart, gap_from_end;
     double splincr, splice;
     
@@ -1441,9 +1447,10 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
     startup = 1;
     while(dz->samps_left > 0) {
         memset((char *)dz->sampbuf[0],0,(size_t) (dz->buflen * sizeof(float)));
-        if(tail_extend)
-            dz->ssampsread = 0;         
-        else {
+        if(tail_extend) {
+            dz->ssampsread = 0;
+            bodyend = 0;
+        } else {
             gen_noise(buf,dz);
             if(startup) {                           //  Fade-up splice at start of synth material
                 for(n = 0;n < synfsplic*chans; n+=chans) {
@@ -1452,8 +1459,10 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                     splice += splincr;
                 }
                 startup = 0;                        //  Fade-down splice at end of synth material
-            } else if((gap_from_end = dz->total_samps_read - downsplicestart) >= 0) {
-                n = (dz->total_samps_read % dz->buflen) - gap_from_end;
+            }
+            /* End splice is independent of the start splice: a body shorter than one buffer needs both */
+            if((gap_from_end = dz->total_samps_read - downsplicestart) >= 0) {
+                n = dz->ssampsread - gap_from_end;
                 splice = 1.0;
                 k = 0;
                 while(n < 0) {
@@ -1461,17 +1470,18 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                     n += chans;
                     k++;
                 }
-                while(k < synfsplic) {
+                while(k < synfsplic && n < dz->buflen) {
                     for(m=0;m<chans;m++)
                         buf[n+m] = (float)(buf[n+m] * splice);
                     splice -= splincr;
                     k++;
-                    if((n += chans) >= dz->buflen)
-                        break;
+                    n += chans;
                 }
             }
             if(dz->samps_left <= 0) {
 //                was_tail_extend = 1;
+                bodyend = dz->ssampsread;     /* buffer holds the last body samples: tail starts after them */
+                tailoffset = bodyend;
                 tail_extend = 1;
             }
         }
@@ -1483,36 +1493,11 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
         if((exit_status = do_fvary_filters(flt_inv_sr,flt_cnt,&flt_times_cnt,&flt_sams,&flt_q_incr,&flt_blokcnt,&flt_ovflw,flt_timeslots,&flt_frq_index,0,dz)) <0)
             return(exit_status);
         if(tail_extend) {
-            sndend = dz->buflen;
-            framend = dz->buflen;
-            for(k = framecnt; k > 0; k--) {                 //  Search backwards thro buffer, frame by frame
-                framestart = framend - framesize;
-                maxsamp = 0.0;
-                for(n = framend-chans;n >= framestart;n-=chans) {   
-                    for(m=0;m<chans;m++) {                  //  Search backwards thro frame, samp-grup by samp-group
-                        if(fabs(buf[n+m]) > maxsamp) {
-                            if(!sndendset) {                //  If samples cease to be zero
-                                sndend = n + chans;         //  Mark start of end-zeros in buffer
-                                sndendset = 1;              //  and flag that snd end has been found
-                            }
-                            maxsamp = fabs(buf[n+m]);
-                        }
-                    }
-                    if(maxsamp < MINUS96DB) {               //  If max level in frame falls below -96dB
-                        if(sndendset) {                     //  If we found a place in buffer after which samples were all zero
-                            dz->ssampsread = sndend;        //  Mark this as end of output, and quit the main filtering loop
-                            tail_extend = 0;                //  by setting tail_extend to zero
-                            dz->samps_left = 0; // SAFETY   
-                            break;
-                        } else                              //  If we didn't find place ....    
-                            sndend = framestart;            //  Then all samples in the frame are zero.
-                    }                                       //  So move snd end to start of current frame.
-                }                                           //  .. and search backwards thro previous frame
-                if(tail_extend == 0) {
-                    extraspace -= dz->buflen - sndend;      //  Reduce extra space needed for progress-bar display
-                    break;
-                }
-                framend = framestart;
+            if((sndend = tail_end(buf,dz->buflen,bodyend,chans,framesize)) >= 0) {
+                dz->ssampsread = sndend;        //  Tail has died away: end the output here, and quit the filtering loop
+                tail_extend = 0;
+                dz->samps_left = 0; // SAFETY
+                extraspace -= dz->buflen - sndend;      //  Reduce extra space needed for progress-bar display
             }
         }
         if(tail_extend)
@@ -1553,7 +1538,6 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
         }
         flt_frq_index = flt_cnt;
         flt_times_cnt = 1;
-        sndendset   = 0;
         sndend      = 0;
         tail_extend = 0;
 //        was_tail_extend = 0;
@@ -1570,9 +1554,10 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
         startup = 1;
         while(dz->samps_left > 0 || tail_extend) {
             memset((char *)dz->sampbuf[0],0,(size_t) (dz->buflen * sizeof(float)));
-            if(tail_extend)
-                dz->ssampsread = 0;         
-            else {
+            if(tail_extend) {
+                dz->ssampsread = 0;
+                bodyend = 0;
+            } else {
                 gen_noise(buf,dz);
                 if(startup) {                   //  Fade-up splice at start of synth material
                     for(n = 0;n < synfsplic*chans; n+=chans) {
@@ -1581,8 +1566,10 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                         splice += splincr;
                     }
                     startup = 0;                //  Fade-down splice at end of synth material
-                } else if((gap_from_end = dz->total_samps_read - downsplicestart) >= 0) {
-                    n = (dz->total_samps_read % dz->buflen) - gap_from_end;
+                }
+                /* End splice is independent of the start splice: a body shorter than one buffer needs both */
+                if((gap_from_end = dz->total_samps_read - downsplicestart) >= 0) {
+                    n = dz->ssampsread - gap_from_end;
                     splice = 1.0;
                     k = 0;
                     while(n < 0) {
@@ -1590,17 +1577,18 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                         n += chans;
                         k++;
                     }
-                    while(k < synfsplic) {
+                    while(k < synfsplic && n < dz->buflen) {
                         for(m=0;m<chans;m++)
                             buf[n+m] = (float)(buf[n+m] * splice);
                         splice -= splincr;
                         k++;
-                        if((n += chans) >= dz->buflen)
-                            break;
+                        n += chans;
                     }
                 }
                 if(dz->samps_left <= 0) {
 //                    was_tail_extend = 1;
+                    bodyend = dz->ssampsread;     /* buffer holds the last body samples: tail starts after them */
+                    tailoffset = bodyend;
                     tail_extend = 1;
                 }
             }
@@ -1610,54 +1598,28 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
             }
             if((exit_status = do_fvary_filters(flt_inv_sr,flt_cnt,&flt_times_cnt,&flt_sams,&flt_q_incr,&flt_blokcnt,&flt_ovflw,flt_timeslots,&flt_frq_index,0,dz)) <0)
                 return(exit_status);
+            if(!tail_done) {                                //  Body level: body samples only (all of them, even in the buffer where the tail starts)
+                for(n = 0;n < (tail_extend ? bodyend : dz->ssampsread);n++)
+                    outmaxsamp = max(outmaxsamp,(double)fabs(buf[n]));
+                tailmaxsamp = max(tailmaxsamp,outmaxsamp);
+            }
             if(tail_extend) {
-                for(n = 0;n < dz->buflen;n++) {
+                for(n = bodyend;n < dz->buflen;n++) {          //  Tail level: from the end of the body
                     if(fabs(buf[n]) > tailmaxsamp) {
                         tailmaxsamp = fabs(buf[n]);
-                        tailmaxpos  = n + ((tail_extend - 1) * dz->buflen);
+                        tailmaxpos  = n + ((tail_extend - 1) * dz->buflen) - tailoffset;
                     }
                 }
-                sndend = dz->buflen;
-                framend = dz->buflen;
-                for(k = framecnt; k > 0; k--) {                 //  Search backwards thro buffer, frame by frame
-                    framestart = framend - framesize;
-                    maxsamp = 0.0;
-                    for(n = framend-chans;n >= framestart;n-=chans) {   
-                        for(m=0;m<chans;m++) {                  //  Search backwards thro frame, samp-grup by samp-group
-                            if(fabs(buf[n+m]) > maxsamp) {
-                                if(!sndendset) {                //  If samples cease to be zero
-                                    sndend = n + chans;         //  Mark start of end-zeros in buffer
-                                    sndendset = 1;              //  and flag that snd end has been found
-                                }
-                                maxsamp = fabs(buf[n+m]);
-                            }
-                        }
-                        if(maxsamp < MINUS96DB) {               //  If max level in frame falls below -96dB
-                            if(sndendset) {                     //  If we found a place in buffer after which samples were all zero
-                                dz->ssampsread = sndend;        //  Mark this as end of output, and quit the main filtering loop
-                                tail_extend = 0;                //  by setting tail_extend to zero
-                                dz->samps_left = 0; // SAFETY   
-                                break;
-                            } else                              //  If we didn't find place ....    
-                                sndend = framestart;            //  Then all samples in the frame are zero.
-                        }                                       //  So move snd end to start of current frame.
-                    }                                           //  .. and search backwards thro previous frame
-                    if(tail_extend == 0) {
-                        tail_done = 1;
-                        break;
-                    }
-                    framend = framestart;
+                if((sndend = tail_end(buf,dz->buflen,bodyend,chans,framesize)) >= 0) {
+                    dz->ssampsread = sndend;        //  Tail has died away: end the output here, and quit the filtering loop
+                    tail_extend = 0;
+                    dz->samps_left = 0; // SAFETY
+                    tail_done = 1;
                 }
             }
             if(tail_extend)
                 tail_extend++;
             if(dz->ssampsread > 0) {
-                if(!tail_extend && !tail_done) {
-                    for(n = 0;n < dz->ssampsread;n++) {
-                        outmaxsamp = max(outmaxsamp,(double)fabs(buf[n]));
-                        tailmaxsamp = outmaxsamp;
-                    }
-                }
                 dz->process = GREV;
                 dz->total_samps_written = dz->outsams - dz->samps_left;
                 display_virtual_time(dz->total_samps_written,dz);
@@ -1665,7 +1627,7 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
             }
         }
         if(tailmaxsamp > outmaxsamp)        //  If filter tail grows loud, set up a fader process
-            tailincr = pow(outmaxsamp/tailmaxsamp,(double)(1.0/tailmaxpos));
+            tailincr = pow(outmaxsamp/tailmaxsamp,(double)(1.0/max(tailmaxpos,1)));
 
         fprintf(stdout,"WARNING: * !$$~* EXPLODING TAIL !$$~* \n");          //RWD Xcode/clang doesn't like £ character
         fflush(stdout);
@@ -1687,7 +1649,6 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
     dz->tempsize = dz->outsams + extraspace;    //  Reset param for write_display
     flt_frq_index = flt_cnt;
     flt_times_cnt = 1;
-    sndendset   = 0;
     sndend      = 0;
     tail_extend = 0;
 //    was_tail_extend = 0;
@@ -1704,9 +1665,10 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
     startup = 1;
     while(dz->samps_left > 0 || tail_extend) {
         memset((char *)buf,0,(size_t) (dz->buflen * sizeof(float)));
-        if(tail_extend)
+        if(tail_extend) {
             dz->ssampsread = 0;
-        else {
+            bodyend = 0;
+        } else {
             gen_noise(buf,dz);
             if(startup) {                           //  Fade-up splice at start of synth material
                 for(n = 0;n < synfsplic*chans; n+=chans) {
@@ -1715,8 +1677,10 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                     splice += splincr;
                 }
                 startup = 0;                    //  Fade-down splice at end of synth material
-            } else if((gap_from_end = dz->total_samps_read - downsplicestart) >= 0) {
-                n = (dz->total_samps_read % dz->buflen) - gap_from_end;
+            }
+            /* End splice is independent of the start splice: a body shorter than one buffer needs both */
+            if((gap_from_end = dz->total_samps_read - downsplicestart) >= 0) {
+                n = dz->ssampsread - gap_from_end;
                 splice = 1.0;
                 k = 0;
                 while(n < 0) {
@@ -1724,17 +1688,18 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                     n += chans;
                     k++;
                 }
-                while(k < synfsplic) {
+                while(k < synfsplic && n < dz->buflen) {
                     for(m=0;m<chans;m++)
                         buf[n+m] = (float)(buf[n+m] * splice);
                     splice -= splincr;
                     k++;
-                    if((n += chans) >= dz->buflen)
-                        break;
+                    n += chans;
                 }
             }
             if(dz->samps_left <= 0) {
 //                was_tail_extend = 1;
+                bodyend = dz->ssampsread;     /* buffer holds the last body samples: tail starts after them */
+                tailoffset = bodyend;
                 tail_extend = 1;
                 fprintf(stdout,"INFO: Writing Filter tail.\n");
                 fflush(stdout);
@@ -1748,45 +1713,15 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
             return(exit_status);
         if(tail_extend) {
             if(tailincr != 1.0) {                           //  If tail is to nbe daded
-                for(n=0;n<dz->buflen;n++) {                 //  Envelope it here
+                for(n=bodyend;n<dz->buflen;n++) {           //  Envelope it here (tail only, not the body)
                     buf[n] = (float)(buf[n] * tailfade);
                     tailfade *= tailincr;
                 }
             }
-            sndend = dz->buflen;
-            framend = dz->buflen;
-            for(k = framecnt; k > 0; k--) {                 //  Search backwards thro buffer, frame by frame
-                framestart = framend - framesize;
-                maxsamp = 0.0;
-                for(n = framend-chans;n >= framestart;n-=chans) {   
-                    for(m=0;m<chans;m++) {                  //  Search backwards thro frame, samp-grup by samp-group
-                        if(fabs(buf[n+m]) > maxsamp) {
-                            if(!sndendset) {                //  If samples cease to be zero
-                                sndend = n + chans;         //  Mark start of end-zeros in buffer
-                                sndendset = 1;              //  and flag that snd end has been found
-                            }
-                            maxsamp = fabs(buf[n+m]);
-                        }
-                    }
-                    if(maxsamp < MINUS96DB) {               //  If max level in frame falls below -96dB
-                        if(sndendset) {                     //  If we found a place in buffer after which samples were all zero
-                            dz->ssampsread = sndend;        //  Mark this as end of output, and quit the main filtering loop
-                            tail_extend = 0;                //  by setting tail_extend to zero
-                            dz->samps_left = 0; // SAFETY   
-                            break;
-                        } else                              //  If we didn't find place ....    
-                            sndend = framestart;            //  Then all samples in the frame are zero.
-                    }                                       //  So move snd end to start of current frame.
-                }                                           //  .. and search backwards thro previous frame
-
-                if(tail_extend == 0) {
-                    break;
-                }
-                framend = framestart;
-            }
-            if((maxsamp < MINUS96DB) && !sndendset) {       //  Entire buffer is "zero"
-                tail_extend = 0;                            //  Force exit by seting tail_extend to zero
-                dz->samps_left = 0; // SAFETY               //  DO NOT set samps_read to 0, as there may be input samples still to write    
+            if((sndend = tail_end(buf,dz->buflen,bodyend,chans,framesize)) >= 0) {
+                dz->ssampsread = sndend;        //  Tail has died away: end the output here, and quit the filtering loop
+                tail_extend = 0;
+                dz->samps_left = 0; // SAFETY
             }
         }
         if(tail_extend)
@@ -1954,6 +1889,14 @@ int newfval(int *fsams,int flt_cnt,int flt_timeslots,int *flt_frq_index,int *flt
         return(PROGRAM_ERROR);
     }
     k = *flt_times_cnt;
+    if(k >= flt_timeslots) {        /* Past the last data time (the filter tail): hold the final frqs and amps */
+        for(n=0;n<flt_cnt;n++) {
+            fincr[n] = 1.0;
+            aincr[n] = 1.0;
+        }
+        *fsams = dz->buflen;
+        return(FINISHED);
+    }
     lasttime  = dz->lparray[FLT_SAMPTIME][k-1];
     thistime  = dz->lparray[FLT_SAMPTIME][k];
     *fsams = thistime - lasttime;
@@ -2059,6 +2002,33 @@ double check_float_limits(double sum,int *flt_ovflw,dataptr dz)
     }
 #endif
     return sum;
+}
+
+/************************ TAIL_END **************************
+ *
+ * Called on each buffer that holds filter tail (after the last 'bodyend' samples of synthesised body).
+ * The tail has died away once the buffer's last frame is entirely below -96dB: return the number of
+ * samples to keep (up to the last sample above -96dB, never cutting into the body). Otherwise return -1:
+ * the tail is still sounding and continues into the next buffer.
+ */
+
+int tail_end(float *buf,int buflen,int bodyend,int chans,int framesize)
+{
+    int n, lastframe;
+    if(bodyend >= buflen)                       //  No tail samples in this buffer yet
+        return -1;
+    lastframe = max(buflen - framesize,bodyend);
+    for(n = buflen - 1; n >= lastframe; n--) {
+        if(fabs(buf[n]) >= MINUS96DB)
+            return -1;
+    }
+    for(; n >= bodyend; n--) {
+        if(fabs(buf[n]) >= MINUS96DB)
+            break;
+    }
+    n++;                                        //  Count of samples to keep
+    n = ((n + chans - 1)/chans) * chans;        //  Whole sample-groups
+    return max(n,bodyend);
 }
 
 /************************ GEN_NOISE **************************/
