@@ -1470,13 +1470,12 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                     n += chans;
                     k++;
                 }
-                while(k < synfsplic) {
+                while(k < synfsplic && n < dz->buflen) {
                     for(m=0;m<chans;m++)
                         buf[n+m] = (float)(buf[n+m] * splice);
                     splice -= splincr;
                     k++;
-                    if((n += chans) >= dz->buflen)
-                        break;
+                    n += chans;
                 }
             }
             if(dz->samps_left <= 0) {
@@ -1578,13 +1577,12 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                         n += chans;
                         k++;
                     }
-                    while(k < synfsplic) {
+                    while(k < synfsplic && n < dz->buflen) {
                         for(m=0;m<chans;m++)
                             buf[n+m] = (float)(buf[n+m] * splice);
                         splice -= splincr;
                         k++;
-                        if((n += chans) >= dz->buflen)
-                            break;
+                        n += chans;
                     }
                 }
                 if(dz->samps_left <= 0) {
@@ -1690,13 +1688,12 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                     n += chans;
                     k++;
                 }
-                while(k < synfsplic) {
+                while(k < synfsplic && n < dz->buflen) {
                     for(m=0;m<chans;m++)
                         buf[n+m] = (float)(buf[n+m] * splice);
                     splice -= splincr;
                     k++;
-                    if((n += chans) >= dz->buflen)
-                        break;
+                    n += chans;
                 }
             }
             if(dz->samps_left <= 0) {
