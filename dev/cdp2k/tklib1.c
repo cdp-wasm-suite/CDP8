@@ -266,8 +266,11 @@ int get_level(char *thisword,double *level)
 
 int is_dB(char *str)
 {
-    char *p = str + strlen(str);
-        p -= 2;
+    char *p;
+    size_t len = strlen(str);
+    if(len < 2)                 /* too short to end in "dB": don't read before the start of str */
+        return(FALSE);
+    p = str + len - 2;
     if(strcmp(p,"dB") && strcmp(p,"DB") && strcmp(p,"db"))
         return(FALSE);
     return(TRUE);
