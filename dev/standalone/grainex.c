@@ -916,7 +916,9 @@ void do_repet_restricted_perm(int *arr, int *perm, int arrsiz, int *endval)
             else
                 hhinsert(n,t,arrsiz,perm);
         }
-        if(arr[perm[0]] != *endval) {   /* if this is val (repeated) at end of last perm */
+        /* A single element can only ever follow itself: the no-repeat rule
+         * cannot be met, and insisting on it spins forever (cdp-wasm #8). */
+        if(arrsiz <= 1 || arr[perm[0]] != *endval) {   /* if this is val (repeated) at end of last perm */
             done = 1;                                       /* if this is not val at end of last perm */
         }
     }
