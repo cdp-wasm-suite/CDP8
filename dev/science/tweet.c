@@ -1662,7 +1662,9 @@ int find_min_energy_downward_zero_crossing_point(int *n,int *trofpnt,int trofpnt
     hisampinbuf = hisamp - startsamp;
     if(dz->param[0] > 0) {
         pitchwindow = (int)round((double)dz->infile->srate/dz->param[0]);
-        ideal_place = cut[(*cutcnt) - 1] + pitchwindow;
+        ideal_place = pitchwindow;
+        if(*cutcnt > 0)             /* no previous cut, before the first */
+            ideal_place += cut[(*cutcnt) - 1];
         ideal_place -= startsamp;
     } else {
         ideal_place = -1; 
