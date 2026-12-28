@@ -631,12 +631,11 @@ int mixtwo_sndprops_consistency(dataptr dz)
 	}
 	switch(dz->process) {
 	case(MIXTWO): 		
-		if(dz->infile->channels > 2) {
+		if(dz->infile->channels > 2 || dz->otherfile->channels > 2) {
 			if(dz->infile->channels != dz->otherfile->channels) {
 				sprintf(errstr,"With multichannel files, both files must have same number of channels.\n");
 				return(DATA_ERROR);
 			}
-			dz->outchans = dz->infile->channels;
 		} else  {
 			if(dz->infile->channels!=dz->otherfile->channels) {
 				fprintf(stdout,"INFO: Files have different channel count. Converting to stereo.\n");
@@ -708,6 +707,7 @@ int mixtwo_sndprops_consistency(dataptr dz)
 				dz->insams[is_converted_to_stereo] *= 2;
 			}
 		}
+		dz->outchans = dz->infile->channels;	/* the peak arrays are sized from this */
 		if((exit_status = reset_peak_finder(dz))<0)
 			return(exit_status);
 		break;
@@ -1144,12 +1144,10 @@ int create_mixtwo_buffer(dataptr dz)
 			dz->sampbuf[1] = dz->sampbuf[0] + (dz->buflen * 2);
 	} else {
 // MULTICHAN 2009 --> 
-		if(dz->infile->channels > 2) {
-			dz->bufcnt = 3 + samptodouble;
-			bufactor  = dz->bufcnt * dz->infile->channels;
+		bufactor = (dz->bufcnt - 1) + samptodouble;		/* last buffer holds doubles: only bufcnt pointers are allocated */
+		if(dz->infile->channels > 2)
+			bufactor *= dz->infile->channels;
 // <-- MULTICHAN 2009
-		} else
-			bufactor = (dz->bufcnt - 1) + samptodouble;
 		if((bigbufsize  = (bigbufsize/(fsecbytesize*bufactor)) * (fsecbytesize*bufactor))<=0)
 			bigbufsize  = fsecbytesize*bufactor;
 		if((dz->bigbuf = (float *) malloc(bigbufsize) ) == NULL) {
@@ -1158,7 +1156,7 @@ int create_mixtwo_buffer(dataptr dz)
 		}
 // MULTICHAN 2009 --> 
 		if(dz->infile->channels > 2)
-			bufactor = dz->bufcnt;
+			bufactor /= dz->infile->channels;
 // <-- MULTICHAN 2009
 		bigbufsize /= bufactor;
 		dz->buflen = (int)(bigbufsize/sizeof(float));

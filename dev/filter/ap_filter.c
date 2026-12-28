@@ -826,6 +826,7 @@ int create_fltiter_buffer(dataptr dz)
 	double k;
 	int  chans = dz->infile->channels;
 	int bufminimum, infilesamps;
+	size_t workspace;
 	dz->iparam[FLT_INFILESPACE] = dz->insams[0];
 	if(dz->param[FLT_PSHIFT]>0.0) {
 		dz->iparam[FLT_INFILESPACE] += chans;		/* 1 */
@@ -838,9 +839,12 @@ int create_fltiter_buffer(dataptr dz)
 	bufminimum       = dz->iparam[FLT_OVFLWSIZE];
 	bigbufsize   = (size_t)Malloc(-1);
 	bigbufsize /= sizeof(float);
-	bigbufsize  -= (dz->iparam[FLT_INFILESPACE] * 2) + dz->iparam[FLT_OVFLWSIZE];
-	if(bigbufsize<bufminimum)
+	/* bigbufsize is unsigned: compare before subtracting, or a source bigger than the default block wraps it round */
+	workspace    = (size_t)((dz->iparam[FLT_INFILESPACE] * 2) + dz->iparam[FLT_OVFLWSIZE]);
+	if(bigbufsize < workspace + bufminimum)
 		bigbufsize = bufminimum;	
+	else
+		bigbufsize -= workspace;
 //TW COMMENT: filters don't sfseek: so old buffer protocol can be abandoned
 
 	dz->buflen = (int) bigbufsize;

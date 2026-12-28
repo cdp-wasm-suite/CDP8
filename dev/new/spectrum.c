@@ -797,9 +797,11 @@ int setup_spectrum_param_ranges_and_defaults(dataptr dz)
     ap->lo[SPEKSRATE]    = 44100;
     ap->hi[SPEKSRATE]    = 96000;        // SRATE
     ap->default_val[SPEKSRATE] = 44100;
-    ap->lo[SPEKDUR]    = 0;
-    ap->hi[SPEKDUR]    = 32767;            // DURATION
-    ap->default_val[SPEKDUR] = 10;
+    if(dz->process != SPEKFRMT) {        // 'format' has only the 2 params above
+        ap->lo[SPEKDUR]    = 0;
+        ap->hi[SPEKDUR]    = 32767;            // DURATION
+        ap->default_val[SPEKDUR] = 10;
+    }
     if(dz->process == SPEKLINE) {
         if(dz->mode == 0) {
             ap->lo[SPEKHARMS]    = 0;
@@ -1440,15 +1442,9 @@ int check_spectrum_param_validity_and_consistency(int **perm,dataptr dz)
                 }
             }
         }
-        k = dz->vflag[1] + dz->vflag[2] + dz->vflag[3];
-        if(k > 1) {
-            sprintf(errstr,"w,s AND v FLAGS CANNOT BE USED IN COMBINATION WITH ONE ANOTHER.\n");
+        if(dz->iparam[SPEKTYPE] > 0 && !dz->brksize[SPEKWIDTH]) {
+            sprintf(errstr,"SPECTRUM TYPES 1 TO 5 (-t FLAG) CANNOT BE USED WITHOUT PEAK WIDTH DATA (-w FLAG).\n");
             return(DATA_ERROR);
-        } else if(k > 0) {
-            if(!dz->brksize[SPEKWIDTH]) {
-                sprintf(errstr,"w,s AND v FLAGS CANNOT BE USED WITHOUT PEAK WIDTH DATA.\n");
-                return(DATA_ERROR);
-            }
         }
     }
     return(FINISHED);

@@ -454,7 +454,11 @@ int application_init(dataptr dz)
         if((exit_status = setup_and_init_input_brktable_constants(dz,brkcnt))<0)
             return(exit_status);
     }
-    if((storage_cnt = tipc + ap->internal_param_cnt)>0) {
+    storage_cnt = tipc + ap->internal_param_cnt;
+    /* 'synth' keeps its counts in iparam, up to PS_TIMES_CNT, and 'locate' and 'cutatgrain' read iparam[2]:
+       all beyond these processes' own params */
+    storage_cnt = max(storage_cnt,PS_TIMES_CNT + 1);
+    if(storage_cnt>0) {
         if((exit_status = setup_parameter_storage_and_constants(storage_cnt,dz))<0)
             return(exit_status);
         if((exit_status = initialise_is_int_and_no_brk_constants(storage_cnt,dz))<0)
@@ -3393,7 +3397,7 @@ int psoa_weird(dataptr dz)
                         n--;                                                                            /* FOFs in orig */
                 }
             }
-            here = cuttime[n];
+            here = (n < 0) ? 0 : cuttime[n];        /* duplicating the first FOF: it starts at 0 */
             if(dz->param[PS_VIBDEPTH] > 0.0)
                 opos += vibrato(seglen,dz->param[PS_VIBFRQ],dz->param[PS_VIBDEPTH],dz);
 
@@ -4820,7 +4824,9 @@ int find_min_energy_downward_zero_crossing_point(int *n,int *trofpnt,int trofpnt
     hisampinbuf = hisamp - startsamp;
     if(dz->param[kk] > 0) {
         pitchwindow = (int)round((double)dz->infile->srate/dz->param[kk]);
-        ideal_place = cut[(*cutcnt) - 1] + pitchwindow;
+        ideal_place = pitchwindow;
+        if(*cutcnt > 0)             /* no previous cut, before the first */
+            ideal_place += cut[(*cutcnt) - 1];
         ideal_place -= startsamp;
     } else {
         ideal_place = -1;
@@ -7069,7 +7075,7 @@ void getfofenv(float *ibuf,double *fofenv,int *fofloc,int maxseglen,int here_in_
     *envcnt = 0;
     for(n = here_in_buf; n < there_in_buf;n++) {
         maxamp = 0.0;
-        while(ibuf[n] <= 0.0) {                         /* find absmax in each half-cycle */
+        while(n < there_in_buf && ibuf[n] <= 0.0) {     /* find absmax in each half-cycle */
             if(fabs(ibuf[n]) > maxamp) {
                 maxamp = fabs(ibuf[n]);
                 maxloc = n;
@@ -7081,7 +7087,7 @@ void getfofenv(float *ibuf,double *fofenv,int *fofloc,int maxseglen,int here_in_
         (*envcnt)++;
         maxamp = 0.0;
         maxloc = n;
-        while(ibuf[n] >= 0.0) {
+        while(n < there_in_buf && ibuf[n] >= 0.0) {
             if(ibuf[n] > maxamp) {
                 maxamp = ibuf[n];
                 maxloc = n;
@@ -7114,11 +7120,13 @@ double linear_splint(double *fofenv,int *fofloc,int envcnt,double time,int *lo)
     int hi;
     double val, timediff, valdiff, timestep;
     if((double)fofloc[*lo] <= time) {
-        while((double)fofloc[*lo] <= time)
+        while(*lo < envcnt && (double)fofloc[*lo] <= time)
             (*lo)++;
         (*lo)--;
     }
     hi = (*lo) + 1;
+    if(hi >= envcnt)                /* beyond last point of envelope */
+        return max(fofenv[*lo],0.0);
     timediff = time - (double)fofloc[*lo];
     timestep = (double)(fofloc[hi] - fofloc[*lo]);
     valdiff  = fofenv[hi] - fofenv[*lo];

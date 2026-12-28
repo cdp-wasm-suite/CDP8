@@ -226,7 +226,7 @@ int main(int argc,char *argv[])
                 return(MEMORY_ERROR);
             }
         } else {
-            if((dz->parray = (double **)malloc(5 * sizeof(double *)))==NULL) {
+            if((dz->parray = (double **)malloc(8 * sizeof(double *)))==NULL) {
                 sprintf(errstr,"INSUFFICIENT MEMORY to create synth data storage.\n");
                 return(MEMORY_ERROR);
             }
@@ -1694,7 +1694,7 @@ int pulser(int ochancnt,dataptr dz)
             }
             if((exit_status = read_values_from_all_existing_brktables(time,dz))<0)
                 return(exit_status);
-            if(dz->iparray != NULL) {
+            if(dz->process != PULSER3 && dz->iparray != NULL) {     //  In PULSER3, iparray indexes the partials data
                 if((chan = get_chan_to_use(time,dz)) < 0) {
                     sprintf(errstr,"FAILED TO FIND CHANNEL TO USE\n");
                     return(PROGRAM_ERROR);

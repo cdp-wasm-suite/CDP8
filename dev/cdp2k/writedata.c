@@ -99,6 +99,7 @@ int complete_output(dataptr dz)
             fprintf(stdout,"WARNING: Failed to close output textfile.\n");
             fflush(stdout);
         }
+        dz->fp = NULL;      /* superfree() closes any file still open: don't let it close this one twice */
         break;
     case(OTHER_PROCESS):        
         break;

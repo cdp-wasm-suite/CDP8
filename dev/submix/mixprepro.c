@@ -168,7 +168,7 @@ int mixtwo_preprocess(dataptr dz)
 	dz->iparam[MIX_SKIP] = (dz->iparam[MIX_SKIP]/shsecsize) * shsecsize;
 	dz->iparam[MIX_SKIP] = min(dz->iparam[MIX_SKIP],dz->insams[1] - dz->infile->channels);
 	
-	if(((k = (dz->param[MIX_STTA] * (double)dz->infile->srate))  * (double)dz->infile->channels) >= (double)LONG_MAX)
+	if(((k = (dz->param[MIX_STTA] * (double)dz->infile->srate))  * (double)dz->infile->channels) >= (double)INT_MAX)
 		dz->iparam[MIX_STTA] = INT_MAX;
 	else
 		dz->iparam[MIX_STTA] = round(dz->param[MIX_STTA] * (double)dz->infile->srate) * dz->infile->channels;
@@ -176,7 +176,7 @@ int mixtwo_preprocess(dataptr dz)
 	dz->param[MIX2_GAIN1] = dz->param[MIX_SKEW]/(dz->param[MIX_SKEW] + 1.0);
 	dz->param[MIX2_GAIN2] = 1.0 - dz->param[MIX2_GAIN1];
 
-	if(((k = (dz->param[MIX_DURA] * (double)dz->infile->srate))  * (double)dz->infile->channels) >= (double)LONG_MAX)
+	if(((k = (dz->param[MIX_DURA] * (double)dz->infile->srate))  * (double)dz->infile->channels) >= (double)INT_MAX)
 		dz->iparam[MIX_DURA] = dz->insams[0] + dz->insams[1];
 	else
 		dz->iparam[MIX_DURA] = round(k) * dz->infile->channels;

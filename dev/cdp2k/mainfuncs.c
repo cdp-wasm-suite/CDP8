@@ -1468,8 +1468,12 @@ int create_sized_outfile(char *filename,dataptr dz)
         dz->outfilesize = -1;
         break;
     case(PVOC_SYNTH):   case(PVOC_EXTRACT):
-        if(dz->floatsam_output != 1)
-            stype = dz->outfile->stype;
+        if(dz->floatsam_output != 1) {
+            if(dz->process == PVOC_EXTRACT)     /* sound in, sound out: outfile->stype is only set for PVOC_SYNTH */
+                stype = dz->infile->stype;
+            else
+                stype = dz->outfile->stype;
+        }
 //NOV 2005: proposed RWD fix, changes above line to PVOC
 //          stype = dz->outfile->stype;
         dz->true_outfile_stype = stype;
