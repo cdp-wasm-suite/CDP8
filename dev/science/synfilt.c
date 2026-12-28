@@ -1217,7 +1217,7 @@ int synfilter_pconsistency(int flt_wordcnt,int flt_entrycnt,int *flt_cnt,int flt
             return(exit_status);
         initialise_filter_table_read(SYNFLT_Q,dz);
     }
-    dz->param[SYNFLT_ROLLOFF] = dbtogain(dz->param[SYNFLT_ROLLOFF]);
+    /* SYNFLT_ROLLOFF is already a gain: converted in check_synfilt_param_validity_and_consistency() */
     if((exit_status = allocate_tvarying_filter_arrays(flt_timeslots,flt_cnt,dz->iparam[SYNFLT_HARMCNT],dz))<0)
         return(exit_status);
     if((exit_status = put_tvarying_filter_data_in_arrays(dz->parray[FLT_FBRK],flt_wordcnt,flt_entrycnt,*flt_cnt,flt_timeslots,dz))<0)
@@ -1538,6 +1538,10 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
         }
         flt_frq_index = flt_cnt;
         flt_times_cnt = 1;
+        flt_sams    = 0;                        //  Restart the Q table, too: the previous pass read it to its end
+        flt_blokcnt = 0;
+        if(dz->brksize[SYNFLT_Q])
+            initialise_filter_table_read(SYNFLT_Q,dz);
         sndend      = 0;
         tail_extend = 0;
 //        was_tail_extend = 0;
@@ -1626,11 +1630,11 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
                 dz->process = SYNFILT;
             }
         }
-        if(tailmaxsamp > outmaxsamp)        //  If filter tail grows loud, set up a fader process
+        if(tailmaxsamp > outmaxsamp) {      //  If filter tail grows loud, set up a fader process
             tailincr = pow(outmaxsamp/tailmaxsamp,(double)(1.0/max(tailmaxpos,1)));
-
-        fprintf(stdout,"WARNING: * !$$~* EXPLODING TAIL !$$~* \n");          //RWD Xcode/clang doesn't like £ character
-        fflush(stdout);
+            fprintf(stdout,"WARNING: * !$$~* EXPLODING TAIL !$$~* \n");          //RWD Xcode/clang doesn't like £ character
+            fflush(stdout);
+        }
     }
 
     //  RUN THE FILTER
@@ -1649,6 +1653,10 @@ int filter_process(double flt_inv_sr,int flt_cnt,int flt_timeslots,dataptr dz)
     dz->tempsize = dz->outsams + extraspace;    //  Reset param for write_display
     flt_frq_index = flt_cnt;
     flt_times_cnt = 1;
+    flt_sams    = 0;                        //  Restart the Q table, too: the previous pass read it to its end
+    flt_blokcnt = 0;
+    if(dz->brksize[SYNFLT_Q])
+        initialise_filter_table_read(SYNFLT_Q,dz);
     sndend      = 0;
     tail_extend = 0;
 //    was_tail_extend = 0;
