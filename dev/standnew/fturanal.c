@@ -1504,7 +1504,7 @@ int read_mark_data(char *filename,dataptr dz)
             return(MEMORY_ERROR);
         }
     } else {
-        arraysize = (int)ceil(dz->itemcnt) + SAFETY;
+        arraysize = cnt + SAFETY;
         if((dz->iparray[0] = (int *)malloc(arraysize * sizeof(int)))==NULL) {               //  Array for Head/Tail flags for labelling segments
             sprintf(errstr,"INSUFFICIENT MEMORY for Head/Tail flags for labelling segments\n");
             return(MEMORY_ERROR);
@@ -1745,7 +1745,7 @@ int read_feature_data(char *filename,dataptr dz)
                 }
                 if(cnt < (dz->itemcnt * 3) + truecnt) {
                     *f3 = dummy;
-                    f1++;
+                    f3++;
                 }
                 cnt++;
             } else {
@@ -1819,10 +1819,10 @@ int fturanal(dataptr dz)
     double *fmnt2 = dz->parray[2];
     double *fmnt3 = dz->parray[3];
     double *brightness = dz->parray[4];
-    double *framefmnt1 = dz->parray[5];
-    double *framefmnt2 = dz->parray[6];
-    double *framefmnt3 = dz->parray[7];
-    double *framebrite = dz->parray[8];
+    double *framefmnt1 = dz->parray[6];
+    double *framefmnt2 = dz->parray[7];
+    double *framefmnt3 = dz->parray[8];
+    double *framebrite = dz->parray[9];
     int *ishead = dz->iparray[0], is_head;
     time = 0.0;
     framecnt = 0;
@@ -1918,8 +1918,16 @@ int fturanal(dataptr dz)
         }
     }
     if(dz->mode == 2) {                         //  In mode 2, join together H+T segs as single items
-        for(m=1,n=2;n<dz->itemcnt;m++,n+=2)     //                        itemcnt                             itemcnt   
+        for(m=0,n=0;n<dz->itemcnt;m++,n+=2) {   //                        itemcnt                             itemcnt   
             times[m] = times[n];                //  H T     H T     H T     END     ~OR~    H T     H T      H END
+            if(n+1 < dz->itemcnt) {             //  Data was collected from the tails: move it to the joined item
+                fmnt1[m] = fmnt1[n+1];
+                fmnt2[m] = fmnt2[n+1];
+                fmnt3[m] = fmnt3[n+1];
+                brightness[m] = brightness[n+1];
+            } else                              //  Last head has no tail
+                fmnt1[m] = fmnt2[m] = fmnt3[m] = brightness[m] = 0.0;
+        }
         dz->itemcnt = m;                        //  h       h       h                       h       h        h
     }                                           
     for(n = 0; n < dz->itemcnt;n++) {
@@ -2287,7 +2295,7 @@ int generate_tail_segments(dataptr dz)
 {
     int n, j, k, tailsegcnt;
     double *time   = dz->parray[0];
-    double *nutime = dz->parray[9];
+    double *nutime = dz->parray[5];
     int *ishead   = dz->iparray[0];
     double stthsize, endhsize, meanhsize, tailsize, randoffset;
     ishead[0] = 1;
