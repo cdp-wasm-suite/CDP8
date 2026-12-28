@@ -747,6 +747,11 @@ sndseekEx(int fd, int dist, int whence)
 # endif
         //RWD Oct 2025, can't divide signed val by unsigned val. No warning, but CPU goes nuts!
         frameoffset = dist / (int) (pvxdata.nAnalysisBins * 2);  //NB: always mono stream in CDP
+        // as for std files below: a seek to before the start of the file goes to the start
+        if(whence == SEEK_SET && frameoffset < 0)
+            frameoffset = 0;
+        else if(whence == SEEK_CUR && (curframe = pvoc_framepos(pvxid)) >= 0 && curframe + frameoffset < 0)
+            frameoffset = -curframe;
         switch(whence){
                 //set: go to "dist" samples: must be int multiple of  framesize
                 // seems never to be called for CDP ana routines, except for dist= 0
