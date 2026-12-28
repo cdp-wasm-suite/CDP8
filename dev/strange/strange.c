@@ -445,8 +445,8 @@ int selfglis_down_within_spectral_envelope(int vc,double transpos,dataptr dz)
 		if((exit_status = get_channel_corresponding_to_frq(&n,thisfrq,dz))<0)
 			return(exit_status);
 		if(n >=0 && n < dz->clength && thisamp > dz->amp[n]) {
-			dz->amp[n++] = (float)thisamp;
-			dz->freq[n]  = (float)thisfrq;
+			dz->amp[n]  = (float)thisamp;
+			dz->freq[n] = (float)thisfrq;
 		}
 	}	
 	if((frqhi = thisfrq * 2.0) < dz->nyquist) {
@@ -457,8 +457,8 @@ int selfglis_down_within_spectral_envelope(int vc,double transpos,dataptr dz)
 		if((exit_status = get_channel_corresponding_to_frq(&n,thisfrq,dz))<0)
 			return(exit_status);
 		if(n >=0 && n < dz->clength && amphi > dz->amp[n]) {
-			dz->amp[n++] = (float)amphi;
-			dz->freq[n]  = (float)frqhi;
+			dz->amp[n]  = (float)amphi;
+			dz->freq[n] = (float)frqhi;
 		}
 	}
 	return(FINISHED);
